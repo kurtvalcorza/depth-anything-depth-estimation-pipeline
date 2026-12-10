@@ -82,7 +82,7 @@ Before changing the registry status from `Candidate` to `Release-grade`:
    `TRAINABLE_BLOCKS = 2`);
 4. verify that Section 1 reports `NOTEBOOK_SOURCE.repository_revision` equal to the revision recorded in
    `metadata.dimer.generated_from` and that the installed core package versions equal the inline `PINS`
-   (= `pyproject.toml`): `torch==2.14.0`, `torchvision==0.29.0`, `transformers==4.57.6`, `huggingface-hub==0.36.2`,
+   (= `pyproject.toml`): `torch==2.14.0`, `torchvision==0.29.0`, `transformers==5.20.2`, `huggingface-hub==1.32.0`,
    `safetensors==0.8.0`, `numpy==2.5.3`, `pillow==11.3.0`, installed into the isolated `uv` environment; the run
    must complete in **one pass with no restart** — a run that needed a restart is not a one-pass Run all and is not
    promotion evidence;
