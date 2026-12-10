@@ -29,7 +29,8 @@ TEMPLATE = {
     # managed CPython, a size- and SHA-256-verified uv wheel (the same wheel as this repository's workshop notebook), and a
     # lock compiled from the pyproject pins with `uv pip compile pyproject.toml --python-version 3.12 --python-platform
     # x86_64-manylinux_2_28 --generate-hashes --only-binary :all: -o tutorials/requirements-colab.lock.txt`, transitive
-    # versions constrained to the workshop's carried requirements.txt.
+    # versions constrained to this repository's previous lock versions, without transformers, huggingface-hub and
+    # tokenizers (the transformers 5.20.2 move; before it, to the workshop's carried requirements.txt).
     "managed_python": "3.12.12",
     "uv": {
         "version": "0.12.15",
