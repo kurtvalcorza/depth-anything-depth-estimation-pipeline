@@ -69,27 +69,42 @@ def test_lock_pins_the_pyproject_dependencies_with_hashes() -> None:
     text = LOCK.read_text(encoding="utf-8")
     build.check_lock(build._pins(ROOT, TEMPLATE), text)  # every direct pin at its version, every entry hashed
     blocks = [b for b in re.split(r"\n(?=[A-Za-z0-9])", text) if "==" in b.split("\n", 1)[0] and not b.startswith("#")]
-    assert len(blocks) == len(_locked(text)) == 47
+    assert len(blocks) == len(_locked(text)) == 60
     assert all("--hash=sha256:" in b for b in blocks)
     assert "--python-platform x86_64-manylinux_2_28 --generate-hashes --only-binary :all:" in text.split("\n", 2)[1]
 
 
 def test_lock_matches_the_workshop_versions() -> None:
-    """Both notebooks of this repository install the same files: every package the workshop locks is locked here at
-    the same version; only torchaudio (a pyproject pin the workshop does not need) is extra.
+    """Both notebooks of this repository install the same files except where the tutorial lock has moved on while the
+    workshop notebook stays frozen with its Colab-run evidence (test_workshop_notebook_is_untouched): every other
+    package the workshop locks is locked here at the same version; only torchaudio (a pyproject pin the workshop does
+    not need) is extra beyond the transformers 5 stack.
 
-    One exemption: filelock. The tutorial lock moved to 4.3.3 for the 2026-12-04 advisories, while the workshop
-    notebook is frozen with its Colab-run evidence (test_workshop_notebook_is_untouched) and keeps 4.0.4 until it is
-    re-run. Remove the exemption when the workshop is regenerated and re-frozen."""
+    Exemptions, each pinned exactly; remove them when the workshop is regenerated and re-frozen:
+    - filelock: the tutorial lock moved to 4.3.3 for the 2026-12-04 advisories; the workshop keeps 4.0.4.
+    - transformers 5.20.2, huggingface-hub 1.32.0 and tokenizers 0.23.3 (the workshop keeps 4.57.6 / 0.36.2 / 0.22.2).
+      huggingface-hub 1.x swaps requests for httpx, so the tutorial lock adds the httpx/typer/pydantic stack and no
+      longer carries requests, urllib3 or charset-normalizer."""
     workshop = json.loads(WORKSHOP.read_text(encoding="utf-8"))
     carried = next("".join(c["source"]) for c in workshop["cells"] if "CARRIED_FILES = {" in "".join(c["source"]))
     node = next(n for n in ast.parse(carried).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "CARRIED_FILES")
     workshop_text = ast.literal_eval(node.value)["requirements.txt"]
     mine, theirs = _locked(LOCK.read_text(encoding="utf-8")), _locked(workshop_text)
     assert len(theirs) == 46
-    assert {k: v for k, v in mine.items() if k not in theirs} == {"torchaudio": "2.11.0"}
-    assert (mine["filelock"], theirs["filelock"]) == ("4.3.3", "4.0.4")  # the one exemption, pinned exactly
-    assert {k: (mine[k], v) for k, v in theirs.items() if mine.get(k) != v and k != "filelock"} == {}
+    hub_stack = {
+        "annotated-doc", "annotated-types", "anyio", "click", "h11", "httpcore", "httpx", "markdown-it-py", "mdurl",
+        "pydantic", "pydantic-core", "pygments", "rich", "shellingham", "typer", "typing-inspection",
+    }
+    assert {k: v for k, v in mine.items() if k not in theirs and k not in hub_stack} == {"torchaudio": "2.11.0"}
+    assert hub_stack <= mine.keys()
+    assert {k for k in theirs if k not in mine} == {"requests", "urllib3", "charset-normalizer"}
+    moved = {k: (mine[k], v) for k, v in theirs.items() if k in mine and mine[k] != v}
+    assert moved == {
+        "filelock": ("4.3.3", "4.0.4"),
+        "transformers": ("5.20.2", "4.57.6"),
+        "huggingface-hub": ("1.32.0", "0.36.2"),
+        "tokenizers": ("0.23.3", "0.22.2"),
+    }
 
 
 def test_install_cell_carries_the_lock_byte_for_byte(code: list[str]) -> None:
