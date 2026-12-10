@@ -161,9 +161,11 @@ def test_no_cell_line_over_2000_characters(notebook_lines: list[str]) -> None:
 
 
 def test_workshop_notebook_is_untouched() -> None:
-    # Blob fa9244d9d381 is the 2026-10-12 review fix of the workshop (DEP2-*, peer-review follow-up, owner rulings).
+    # Blob 3ae9644c272e was the 2026-10-12 review fix of the workshop (DEP2-*, peer-review follow-up, owner rulings).
+    # Blob d1e31a419e87 differs from it only in the carried depth_reference/pipeline.py (the transformers 5 PIL
+    # image-processor pin, a no-op on the workshop's transformers 4.57.6 requirements) and that file's digest.
     raw = WORKSHOP.read_bytes()
-    assert hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest().startswith("3ae9644c272e")
+    assert hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest().startswith("d1e31a419e87")
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the worker uses POSIX fd passing, as on Colab/Kaggle")
