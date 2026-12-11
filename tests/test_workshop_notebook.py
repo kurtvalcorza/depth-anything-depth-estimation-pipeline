@@ -25,6 +25,17 @@ def _load_validator(root: Path):
     return module
 
 
+# zoedepth-metric-depth-pipeline@194fbbc, src/zoedepth_metric_depth_pipeline/pipeline.py
+ZOE_UPSTREAM_SHA256 = "1107ff98322c57e76c82ac41172059470ca36163f990de1a1ed0b455c1e07ba2"
+ZOE_UPSTREAM_IMPORT = "        from transformers import ZoeDepthForDepthEstimation, ZoeDepthImageProcessor\n"
+ZOE_LOCAL_IMPORT = """        from transformers import ZoeDepthForDepthEstimation
+
+        # Local change (vendor_provenance.json): transformers 5.x runs ZoeDepthImageProcessor on
+        # torchvision; its Pil class keeps the 4.57.6 pixel values.
+        from transformers import ZoeDepthImageProcessorPil as ZoeDepthImageProcessor
+"""
+
+
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
     for name in ("docs", "tutorials", "src"):
@@ -75,7 +86,14 @@ def test_carried_files_verify_and_vendor_record_matches() -> None:
     zoe = vendor["zoe"]["files"]
     # The licence digest was once computed on a CRLF checkout and matched no carried file.
     assert zoe["zoe_LICENSE"]["sha256"] == hashes["licenses/zoe.txt"]
-    assert zoe["zoe_reference.py"]["sha256"] == hashes["zoe_reference.py"]
+    # The carried module is the upstream file plus one recorded change: undoing it gives upstream's bytes.
+    reference = files["zoe_reference.py"]
+    assert zoe["zoe_reference.py"]["carried_sha256"] == hashes["zoe_reference.py"]
+    assert reference.count(ZOE_LOCAL_IMPORT) == 1
+    upstream = reference.replace(ZOE_LOCAL_IMPORT, ZOE_UPSTREAM_IMPORT)
+    assert hashlib.sha256(upstream.encode()).hexdigest() == zoe["zoe_reference.py"]["sha256"]
+    assert zoe["zoe_reference.py"]["sha256"] == ZOE_UPSTREAM_SHA256
+    assert "ZoeDepthImageProcessorPil" in zoe["zoe_reference.py"]["local_changes"]
     # Upstream commits the manifest with CRLF; the record keeps that blob digest and the carried LF digest.
     assert zoe["zoe_manifest.json"]["carried_sha256"] == hashes["weights/zoe/dimer-base-manifest.json"]
 

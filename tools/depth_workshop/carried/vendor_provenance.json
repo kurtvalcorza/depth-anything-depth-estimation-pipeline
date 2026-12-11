@@ -5,7 +5,9 @@
     "files": {
       "zoe_reference.py": {
         "source": "src/zoedepth_metric_depth_pipeline/pipeline.py",
-        "sha256": "1107ff98322c57e76c82ac41172059470ca36163f990de1a1ed0b455c1e07ba2"
+        "sha256": "1107ff98322c57e76c82ac41172059470ca36163f990de1a1ed0b455c1e07ba2",
+        "carried_sha256": "975da17893b39c0b2280c8d3702d0cd338b298e47997c9614bc17dcbe3ea9dfc",
+        "local_changes": "one import in ZoeDepthMetricPipeline.from_pretrained, for transformers 5.20.2: ZoeDepthImageProcessorPil is loaded in place of ZoeDepthImageProcessor, which 5.x runs on torchvision. sha256 is the upstream file; carried_sha256 is the patched copy carried here. finetune() is not ported (5.x pad_image takes no data-format arguments); this workshop never calls it"
       },
       "zoe_manifest.json": {
         "source": "weights/zoedepth-nyu-kitti/dimer-base-manifest.json",

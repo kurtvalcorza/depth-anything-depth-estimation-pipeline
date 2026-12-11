@@ -69,27 +69,40 @@ def test_lock_pins_the_pyproject_dependencies_with_hashes() -> None:
     text = LOCK.read_text(encoding="utf-8")
     build.check_lock(build._pins(ROOT, TEMPLATE), text)  # every direct pin at its version, every entry hashed
     blocks = [b for b in re.split(r"\n(?=[A-Za-z0-9])", text) if "==" in b.split("\n", 1)[0] and not b.startswith("#")]
-    assert len(blocks) == len(_locked(text)) == 47
+    assert len(blocks) == len(_locked(text)) == 60
     assert all("--hash=sha256:" in b for b in blocks)
     assert "--python-platform x86_64-manylinux_2_28 --generate-hashes --only-binary :all:" in text.split("\n", 2)[1]
 
 
 def test_lock_matches_the_workshop_versions() -> None:
     """Both notebooks of this repository install the same files: every package the workshop locks is locked here at
-    the same version; only torchaudio (a pyproject pin the workshop does not need) is extra.
+    the same version, and only torchaudio (a pyproject pin the workshop does not need) is extra.
 
-    One exemption: filelock. The tutorial lock moved to 4.3.3 for the 2026-12-04 advisories, while the workshop
-    notebook is frozen with its Colab-run evidence (test_workshop_notebook_is_untouched) and keeps 4.0.4 until it is
-    re-run. Remove the exemption when the workshop is regenerated and re-frozen."""
+    One exemption, pinned exactly: the tutorial lock moved filelock to 4.3.3 for the 2026-12-04 advisories; the
+    workshop keeps 4.0.4."""
     workshop = json.loads(WORKSHOP.read_text(encoding="utf-8"))
     carried = next("".join(c["source"]) for c in workshop["cells"] if "CARRIED_FILES = {" in "".join(c["source"]))
     node = next(n for n in ast.parse(carried).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "CARRIED_FILES")
     workshop_text = ast.literal_eval(node.value)["requirements.txt"]
     mine, theirs = _locked(LOCK.read_text(encoding="utf-8")), _locked(workshop_text)
-    assert len(theirs) == 46
+    assert len(theirs) == 59
     assert {k: v for k, v in mine.items() if k not in theirs} == {"torchaudio": "2.11.0"}
-    assert (mine["filelock"], theirs["filelock"]) == ("4.3.3", "4.0.4")  # the one exemption, pinned exactly
-    assert {k: (mine[k], v) for k, v in theirs.items() if mine.get(k) != v and k != "filelock"} == {}
+    moved = {k: (mine.get(k), v) for k, v in theirs.items() if mine.get(k) != v}
+    assert moved == {"filelock": ("4.3.3", "4.0.4")}
+    assert theirs["transformers"] == "5.20.2" and theirs["huggingface-hub"] == "1.32.0"
+
+
+def test_workshop_lock_header_names_its_tracked_input() -> None:
+    """The workshop lock names the command that made it; its input file is tracked and holds the direct pins."""
+    lock = (ROOT / "tools/depth_workshop/carried/requirements.txt").read_text(encoding="utf-8")
+    command = lock.split("\n", 2)[1]
+    assert "uv pip compile tools/depth-workshop-requirements.in -c <" in command
+    assert command.endswith("--generate-hashes --output-file tools/depth_workshop/carried/requirements.txt")
+    direct = _locked((ROOT / "tools/depth-workshop-requirements.in").read_text(encoding="utf-8"))
+    locked = _locked(lock)
+    assert len(direct) == 7 and direct == {name: locked[name] for name in direct}
+    blocks = [b for b in re.split(r"\n(?=[A-Za-z0-9])", lock) if "==" in b.split("\n", 1)[0] and b[0] != "#"]
+    assert len(blocks) == len(locked) and all("--hash=sha256:" in b for b in blocks)
 
 
 def test_install_cell_carries_the_lock_byte_for_byte(code: list[str]) -> None:
@@ -146,9 +159,12 @@ def test_no_cell_line_over_2000_characters(notebook_lines: list[str]) -> None:
 
 
 def test_workshop_notebook_is_untouched() -> None:
-    # Blob fa9244d9d381 is the 2026-10-12 review fix of the workshop (DEP2-*, peer-review follow-up, owner rulings).
+    # Blob 3ae9644c272e was the 2026-10-12 review fix of the workshop (DEP2-*, peer-review follow-up, owner rulings).
+    # Blob d1e31a419e87 only added the transformers 5 image-processor pin in the carried depth_reference/pipeline.py.
+    # Blob 5004ded139bd moves the workshop to transformers 5.20.2 / huggingface-hub 1.32.0 (owner ruling 2026-12-11): the
+    # lock, the recorded ZoeDepth import change, the adapter version check and the provenance. No hosted run yet.
     raw = WORKSHOP.read_bytes()
-    assert hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest().startswith("3ae9644c272e")
+    assert hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest().startswith("5004ded139bd")
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the worker uses POSIX fd passing, as on Colab/Kaggle")

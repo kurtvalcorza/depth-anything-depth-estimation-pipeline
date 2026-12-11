@@ -17,7 +17,7 @@ import json
 import math
 import random
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -61,6 +61,55 @@ ARTIFACT_FORMAT = "org.valcorza.depth-anything-v2-small.adapter.v1"
 ARTIFACT_FORMAT_VERSION = "1.0"
 ARTIFACT_WEIGHTS_NAME = "adapter.safetensors"
 ARTIFACT_MANIFEST_NAME = "manifest.json"
+
+
+# transformers 4.57.6 -> 5.x compatibility. Under 5.20.2 DPTImageProcessor is the torchvision backend; on the
+# pinned snapshot its pixel_values differ from 4.57.6's by up to 0.0175 (normalised units), which moves the
+# predicted depth by up to 0.012. DPTImageProcessorPil, which the 5.x auto loader returns for backend="pil",
+# reproduces 4.57.6 bit for bit, so every load takes the PIL backend. 4.x has only the PIL implementation.
+# Attention needs no pin. The outer DepthAnythingForDepthEstimation config reports eager but has no attention
+# layers; they are in the Dinov2 backbone, which resolves to sdpa under both 4.57.6 and 5.20.2.
+_PIL_BACKEND_FROM_MAJOR = 5
+
+
+def _transformers_major() -> int:
+    import transformers
+
+    return int(transformers.__version__.split(".", 1)[0])
+
+
+def load_image_processor(location: str | Path, **common: Any) -> Any:
+    """Load the snapshot's image processor on the PIL backend, as 4.57.6 did; refuse any other backend."""
+    from transformers import AutoImageProcessor
+
+    if _transformers_major() < _PIL_BACKEND_FROM_MAJOR:
+        return AutoImageProcessor.from_pretrained(str(location), **common)
+    processor = AutoImageProcessor.from_pretrained(str(location), backend="pil", **common)
+    name = type(processor).__name__
+    if name != "DPTImageProcessorPil":
+        raise RuntimeError(f"expected DPTImageProcessorPil (the PIL backend 4.57.6 used), got {name}")
+    return processor
+
+
+# transformers 5.x renamed the Dinov2 attention tensors (4.x name, 5.x name). from_pretrained maps the base
+# checkpoint's names; an adapter carries state-dict names, so one with block tensors fits one major only.
+_BLOCK_RENAMES_4_TO_5 = (
+    (".attention.attention.query.", ".attention.q_proj."),
+    (".attention.attention.key.", ".attention.k_proj."),
+    (".attention.attention.value.", ".attention.v_proj."),
+    (".attention.output.dense.", ".attention.o_proj."),
+)
+
+
+def _in_5x_names(names: Iterable[str]) -> list[str]:
+    """The sorted tensor names with the 4.x backbone attention names written the 5.x way."""
+    renamed = []
+    for name in names:
+        if isinstance(name, str) and name.startswith(BLOCK_PREFIX):
+            for old, new in _BLOCK_RENAMES_4_TO_5:
+                name = name.replace(old, new)
+        renamed.append(name)
+    return sorted(renamed)
 
 
 def _sha256(path: Path) -> str:
@@ -333,12 +382,10 @@ class DepthAnythingPipeline:
             )
         # Refuse invalid snapshots before importing model libraries.
         import torch
-        from transformers import AutoImageProcessor, AutoModelForDepthEstimation
+        from transformers import AutoModelForDepthEstimation
 
         resolved_device = device or ("cuda:0" if torch.cuda.is_available() else "cpu")
-        processor = AutoImageProcessor.from_pretrained(
-            source, revision=MODEL_REVISION, trust_remote_code=False, **kwargs
-        )
+        processor = load_image_processor(source, revision=MODEL_REVISION, trust_remote_code=False, **kwargs)
         model = AutoModelForDepthEstimation.from_pretrained(
             source, revision=MODEL_REVISION, trust_remote_code=False, **kwargs
         )
@@ -720,6 +767,14 @@ class DepthAnythingPipeline:
         # only under the unfrozen policy.
         expected = sorted(self._trainable_names(blocks))
         if sorted(manifest["tensors"]) != expected:
+            if _in_5x_names(manifest["tensors"]) == _in_5x_names(expected):
+                saved, here = ("5.x", "4.x") if _in_5x_names(expected) != expected else ("4.x", "5.x")
+                raise ValueError(
+                    f"artifact was saved under transformers {saved} and this is transformers {here}: 5.x "
+                    "renamed the backbone attention tensors, so an adapter with trained backbone blocks does "
+                    f"not cross the major version; re-export it under transformers {here}, the version that "
+                    "loads it"
+                )
             raise ValueError("artifact tensor list does not match its recorded policy and trainable_blocks")
         model, _ = self._require_model()
         import torch

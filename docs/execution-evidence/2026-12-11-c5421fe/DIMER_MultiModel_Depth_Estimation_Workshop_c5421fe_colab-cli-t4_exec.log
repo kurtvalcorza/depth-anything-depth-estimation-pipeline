@@ -1,0 +1,403 @@
+[colab] Parsing notebook '<local-run-dir>/DIMER_MultiModel_Depth_Estimation_Workshop_c5421fe_colab-cli-t4.ipynb'...
+[colab] Executing cell 1/15 - Infrastructure: check the GPU and create this run's folder...
+Tesla T4
+[colab] Executing cell 2/15 - Infrastructure: write and verify the carried source (about 290 KB; no need to read it)...
+Separate Depth Anything and ZoeDepth source namespaces materialized and verified.
+[colab] Executing cell 3/15 - Infrastructure: build the isolated Python 3.12.12 environment and define helpers...
+Creating the isolated Python 3.12.12 environment and installing the hash-locked packages; this can take a few minutes on a fresh runtime.
+Python 3.12.12
+torch 2.14.0+cu130 built for CUDA 13.0
+transformers 5.20.2
+torchvision 0.29.0
+huggingface-hub 1.32.0
+safetensors 0.8.0
+numpy 2.5.3
+pillow 11.3.0
+device Tesla T4
+Dependencies installed and verified in the isolated environment.
+[colab] Executing cell 4/15 - code-06...
+Reading the 120 pinned DIODE files (about 312 MB) from the ETH Zurich archive. This took about 10 minutes in a recorded Colab T4 run and prints nothing until it finishes.
+Running prepare — one model per process; log: /content/outputs/depth_estimation/ca508f6510d2/prepare.log
+Prepared {'counts': {'train': 14, 'validation': 6, 'test': 20}, 'group_counts': {'train': 2, 'validation': 2, 'test': 2}, 'exclusions': [], 'reference_above_80m_by_role': {'train': 34465, 'validation': 4623, 'test': 2866}}
+{
+  "counts": {
+    "train": 14,
+    "validation": 6,
+    "test": 20
+  },
+  "group_counts": {
+    "train": 2,
+    "validation": 2,
+    "test": 2
+  },
+  "exclusions": [],
+  "reference_above_80m_by_role": {
+    "train": 34465,
+    "validation": 4623,
+    "test": 2866
+  },
+  "private_byod": false,
+  "training_constant_metres": 2.4367393255233765
+}
+reference_view-000.png
+<IPython.core.display.Image object>
+
+[Image saved to: /tmp/tmpb45uew5f.png]
+reference_view-020.png
+<IPython.core.display.Image object>
+
+[Image saved to: /tmp/tmpdx49x9fu.png]
+[colab] Executing cell 5/15 - code-08...
+{'AbsRel': 0.125, 'delta1': 0.5}
+Inverse depths of 2 m and 4 m: [0.5, 0.25]
+[colab] Executing cell 6/15 - code-10...
+Training-only constant (metres): 2.4367393255233765
+reference-assisted affine alignment — test; equal-image means (all)             
+
+                                                   
+ Model          Group  Images  AbsRel ↓  Delta-1 ↑ 
+ ───────────────────────────────────────────────── 
+ vertical_ramp  all        20   0.52162    0.49816 
+                                                   
+Uninformative images (fewer than 1,000 scored pixels or under 1% of the image scored; scored and kept, excluded from the means above): none
+Scoring support and fit diagnostics — reference-assisted affine alignment, test 
+
+                                                                                
+                       Fewest                                                   
+                       scored                                     Far-cap       
+                       pixels        Negative-sc…     Degenerate  fraction,     
+ Model         Images  (image)               fits           fits  mean / max    
+ ────────────────────────────────────────────────────────────────────────────── 
+ vertical_ra…      20  401933                   5              0  0.0085 /      
+                       (view-027)                                 0.0987        
+                                                                                
+Flagged images (N = negative scale, D = degenerate fit, C = far cap applied): vertical_ramp: view-010 [N], view-013 [N], view-016 [N], view-021 [C], view-023 [N], view-026 [C], view-027 [N], view-029 [C]
+reference-assisted oracle median — test; equal-image means (all)                
+
+                                                   
+ Model          Group  Images  AbsRel ↓  Delta-1 ↑ 
+ ───────────────────────────────────────────────── 
+ oracle_median  all        20   0.49498    0.49129 
+                                                   
+Uninformative images (fewer than 1,000 scored pixels or under 1% of the image scored; scored and kept, excluded from the means above): none
+Scoring support and fit diagnostics — reference-assisted oracle median, test    
+
+                                                                                
+                       Fewest                                                   
+                       scored                                     Far-cap       
+                       pixels        Negative-sc…     Degenerate  fraction,     
+ Model         Images  (image)               fits           fits  mean / max    
+ ────────────────────────────────────────────────────────────────────────────── 
+ oracle_medi…      20  401933              no fit         no fit  no fit        
+                       (view-027)                                               
+                                                                                
+unaligned metric metres — test; equal-image means (all)                         
+
+                                                     
+ Model            Group  Images  AbsRel ↓  Delta-1 ↑ 
+ ─────────────────────────────────────────────────── 
+ training_median  all        20   0.60698    0.19968 
+                                                     
+Uninformative images (fewer than 1,000 scored pixels or under 1% of the image scored; scored and kept, excluded from the means above): none
+Scoring support and fit diagnostics — unaligned metric metres, test             
+
+                                                                                
+                       Fewest                                                   
+                       scored                                     Far-cap       
+                       pixels        Negative-sc…     Degenerate  fraction,     
+ Model         Images  (image)               fits           fits  mean / max    
+ ────────────────────────────────────────────────────────────────────────────── 
+ training_me…      20  401933              no fit         no fit  no fit        
+                       (view-027)                                               
+                                                                                
+[colab] Executing cell 7/15 - code-10c...
+def support(depth: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    depth, mask = np.asarray(depth), np.asarray(mask)
+    if depth.ndim != 2 or mask.shape != depth.shape or mask.dtype != np.bool_:
+        raise ValueError("depth must be HxW and mask must be a matching boolean array")
+    valid = mask & np.isfinite(depth) & (depth >= 0.6) & (depth <= 350)
+    if int(valid.sum()) < 2:
+        raise ValueError("need at least two valid reference pixels in [0.6,350] metres")
+    return valid
+
+def aligned_values(pred: np.ndarray, depth: np.ndarray, mask: np.ndarray) -> tuple:
+    valid = support(depth, mask)
+    pred = np.asarray(pred, dtype=np.float64)
+    if pred.shape != depth.shape or not np.isfinite(pred[valid]).all():
+        raise ValueError("prediction shape or finite fixed-support contract failed")
+    p, ref = pred[valid], np.asarray(depth, dtype=np.float64)[valid]
+    design = np.stack([p, np.ones_like(p)], axis=1)
+    coefficients, _, rank, singular = np.linalg.lstsq(design, 1 / ref, rcond=None)
+    a, b = coefficients
+    inverse = a * p + b
+    estimate = 1 / np.maximum(inverse, 1 / 350)
+    fit = {
+        "scale": float(a),
+        "shift": float(b),
+        "rank": int(rank),
+        "singular_values": singular.tolist(),
+        "degenerate": bool(rank < 2),
+        "negative_scale": bool(a < 0),
+        "far_cap_fraction": float(np.mean(inverse <= 1 / 350)),
+    }
+    return estimate, ref, valid, fit
+
+def score(pred: np.ndarray, depth: np.ndarray, mask: np.ndarray, aligned: bool = False) -> dict:
+    valid = support(depth, mask)
+    pred = np.asarray(pred, dtype=np.float64)
+    if pred.shape != depth.shape or not np.isfinite(pred[valid]).all():
+        raise ValueError("prediction shape or finite fixed-support contract failed")
+    fit = {}
+    if aligned:
+        estimate, ref, valid, fit = aligned_values(pred, depth, mask)
+    else:
+        estimate, ref = pred[valid], np.asarray(depth, dtype=np.float64)[valid]
+        if np.any(estimate <= 0):
+            raise ValueError("metric predictions must be positive on fixed support")
+    return {
+        "abs_rel": float(np.mean(np.abs(estimate - ref) / ref)),
+        "delta1": float(np.mean(np.maximum(estimate / ref, ref / estimate) < 1.25)),
+        "n_valid": int(valid.sum()),
+        "valid_fraction": float(valid.mean()),
+        "informative": informative(int(valid.sum()), float(valid.mean())),
+        "excluded_predictions": 0,
+        "protocol": "reference-assisted affine alignment" if aligned else "unaligned metric metres",
+        **fit,
+    }
+
+[colab] Executing cell 8/15 - code-12...
+Running depth — one model per process; log: /content/outputs/depth_estimation/ca508f6510d2/depth.log
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/287 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 287/287 [00:00<00:00, 5344.96it/s]
+Epoch 1 loss 0.0925930249504745 validation {'n': 6, 'abs_rel': 0.317396, 'delta1': 0.610362}
+Epoch 2 loss 0.08776361398798015 validation {'n': 6, 'abs_rel': 0.320122, 'delta1': 0.608508}
+Epoch 3 loss 0.08549884174551282 validation {'n': 6, 'abs_rel': 0.322721, 'delta1': 0.604372}
+
+                                                                                
+                                                                     Max weight 
+                           Validation                 Optimizer   change before 
+ Epoch  Training loss  aligned AbsRel   Delta-1    steps so far       selection 
+ ────────────────────────────────────────────────────────────────────────────── 
+     0       baseline        0.314824  0.613780               0     0 (starting 
+                                                                       weights) 
+     1       0.092593        0.317396  0.610362              14       1.277e-04 
+     2       0.087764        0.320122  0.608508              28       2.480e-04 
+     3       0.085499        0.322721  0.604372              42       3.676e-04 
+                                                                                
+{'actual_optimizer_steps': 42, 'trainable_parameters': 2728513, 'selected_max_weight_delta_after_restoring_selected_epoch': 0.0}
+Full tensor hashes and training evidence are saved in training_history.json.
+{
+  "selected_epoch": 0,
+  "epoch_zero_selected": true,
+  "selection": "validation aligned AbsRel rounded to six decimals, earliest tie incl epoch 0"
+}
+reference-assisted affine alignment — test; equal-image means (all)             
+
+                                                         
+ Model                Group  Images  AbsRel ↓  Delta-1 ↑ 
+ ─────────────────────────────────────────────────────── 
+ depth_frozen         all        20   0.27576    0.68136 
+ depth_selected_live  all        20   0.27576    0.68136 
+                                                         
+reference-assisted affine alignment — test; equal-image means (domain)          
+
+                                                           
+ Model                Group    Images  AbsRel ↓  Delta-1 ↑ 
+ ───────────────────────────────────────────────────────── 
+ depth_frozen         indoors      10   0.07351    0.92614 
+ depth_frozen         outdoor      10   0.47801    0.43657 
+ depth_selected_live  indoors      10   0.07351    0.92614 
+ depth_selected_live  outdoor      10   0.47801    0.43657 
+                                                           
+reference-assisted affine alignment — test; equal-image means (scene)           
+
+                                                               
+ Model                Group        Images  AbsRel ↓  Delta-1 ↑ 
+ ───────────────────────────────────────────────────────────── 
+ depth_frozen         scene_00021      10   0.07351    0.92614 
+ depth_frozen         scene_00022      10   0.47801    0.43657 
+ depth_selected_live  scene_00021      10   0.07351    0.92614 
+ depth_selected_live  scene_00022      10   0.47801    0.43657 
+                                                               
+Uninformative images (fewer than 1,000 scored pixels or under 1% of the image scored; scored and kept, excluded from the means above): none
+Scoring support and fit diagnostics — reference-assisted affine alignment, test 
+
+                                                                                
+                       Fewest                                                   
+                       scored                                     Far-cap       
+                       pixels        Negative-sc…     Degenerate  fraction,     
+ Model         Images  (image)               fits           fits  mean / max    
+ ────────────────────────────────────────────────────────────────────────────── 
+ depth_frozen      20  401933                   0              0  0.0022 /      
+                       (view-027)                                 0.0441        
+ depth_selec…      20  401933                   0              0  0.0022 /      
+                       (view-027)                                 0.0441        
+                                                                                
+Flagged images (N = negative scale, D = degenerate fit, C = far cap applied): depth_frozen: view-021 [C], view-023 [C]; depth_selected_live: view-021 [C], view-023 [C]
+depth_first.png
+<IPython.core.display.Image object>
+
+[Image saved to: /tmp/tmp0l4ex9hd.png]
+[colab] Executing cell 9/15 - code-14...
+Running reload — one model per process; log: /content/outputs/depth_estimation/ca508f6510d2/reload.log
+Loading weights:   0%|          | 0/287 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 287/287 [00:00<00:00, 5587.16it/s]
+{'passed': True, 'images_checked': 26, 'max_absolute_prediction_error': 0.0, 'metric_drift': {'validation_abs_rel': 0.0, 'validation_delta1': 0.0, 'test_abs_rel': 0.0, 'test_delta1': 0.0}, 'reload_pid': 18322}
+[colab] Executing cell 10/15 - code-16...
+Running zoe — one model per process; log: /content/outputs/depth_estimation/ca508f6510d2/zoe.log
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+/content/outputs/depth_estimation/ca508f6510d2/env/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+Loading weights:   0%|          | 0/647 [00:00<?, ?it/s]
+Loading weights:  79%|███████▊  | 509/647 [00:00<00:00, 5089.57it/s]
+Loading weights: 100%|██████████| 647/647 [00:00<00:00, 5235.97it/s]
+zoe_first.png
+<IPython.core.display.Image object>
+
+[Image saved to: /tmp/tmpikmqd1o7.png]
+unaligned metric metres — test; equal-image means (all)                         
+
+                                                 
+ Model        Group  Images  AbsRel ↓  Delta-1 ↑ 
+ ─────────────────────────────────────────────── 
+ zoe_metrics  all        20   0.44119    0.44488 
+                                                 
+unaligned metric metres — test; equal-image means (domain)                      
+
+                                                   
+ Model        Group    Images  AbsRel ↓  Delta-1 ↑ 
+ ───────────────────────────────────────────────── 
+ zoe_metrics  indoors      10   0.18436    0.70995 
+ zoe_metrics  outdoor      10   0.69801    0.17982 
+                                                   
+unaligned metric metres — test; equal-image means (scene)                       
+
+                                                       
+ Model        Group        Images  AbsRel ↓  Delta-1 ↑ 
+ ───────────────────────────────────────────────────── 
+ zoe_metrics  scene_00021      10   0.18436    0.70995 
+ zoe_metrics  scene_00022      10   0.69801    0.17982 
+                                                       
+Uninformative images (fewer than 1,000 scored pixels or under 1% of the image scored; scored and kept, excluded from the means above): none
+Scoring support and fit diagnostics — unaligned metric metres, test             
+
+                                                                                
+                      Fewest scored                               Far-cap       
+                      pixels         Negative-sc…     Degenerate  fraction,     
+ Model        Images  (image)                fits           fits  mean / max    
+ ────────────────────────────────────────────────────────────────────────────── 
+ zoe_metrics      20  401933               no fit         no fit  no fit        
+                      (view-027)                                                
+                                                                                
+[colab] Executing cell 11/15 - code-18...
+Running activity — one model per process; log: /content/outputs/depth_estimation/ca508f6510d2/activity.log
+Loading weights:   0%|          | 0/287 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 287/287 [00:00<00:00, 4954.46it/s]
+
+                                                                                
+                                                             Mean paired AbsRel 
+ Brightness factor  Improved AbsRel  Unchanged  Worsened                  delta 
+ ────────────────────────────────────────────────────────────────────────────── 
+ 0.6                              3          0         3               -0.00033 
+ 1.4                              5          0         1               -0.00164 
+                                                                                
+
+                                                       
+ Factor  Scene        Images  Mean paired AbsRel delta 
+ ───────────────────────────────────────────────────── 
+ 0.6     scene_00019       2                  +0.00006 
+ 0.6     scene_00024       4                  -0.00053 
+ 1.4     scene_00019       2                  -0.00068 
+ 1.4     scene_00024       4                  -0.00212 
+                                                       
+Role: reused validation; descriptive activity only | Selection changed: False
+Full paired rows, clipping and input hashes are in brightness_experiment.json.
+activity_first.png
+<IPython.core.display.Image object>
+
+[Image saved to: /tmp/tmpkid4rld1.png]
+[colab] Executing cell 12/15 - code-19c...
+Optional own-factor activity disabled.
+[colab] Executing cell 13/15 - code-20...
+Running report — one model per process; log: /content/outputs/depth_estimation/ca508f6510d2/report.log
+                  Depth estimation notebook: measured results                   
+
+Candidate: execution does not confer release approval.                          
+
+Reference-assisted affine alignment / oracle baseline                           
+
+                                                         
+ Method          Views  AbsRel (lower)  Delta-1 (higher) 
+ ─────────────────────────────────────────────────────── 
+ depth_frozen       20        0.275761          0.681357 
+ depth_reloaded     20        0.275761          0.681357 
+ vertical_ramp      20        0.521615          0.498164 
+ oracle_median      20        0.494979          0.491291 
+                                                         
+
+Unaligned metric metres                                                         
+
+                                                          
+ Method           Views  AbsRel (lower)  Delta-1 (higher) 
+ ──────────────────────────────────────────────────────── 
+ zoe_metrics         20        0.441186          0.444883 
+ training_median     20        0.606979          0.199677 
+                                                          
+
+Uninformative test images (fewer than 1000 scored pixels or under 1% of the     
+image scored; scored and kept, excluded from these means): none.                
+
+Equal-image means; see metrics.json for scene/domain means. No cross-protocol   
+ranking. Reference alignment uses test references and is not a deployable metre 
+calibration. Default test views cover only two scenes; contamination from       
+upstream pretraining is not ruled out. Adaptation: 0 improved, 20 unchanged, 0  
+worsened (AbsRel).                                                              
+view-010.png
+<IPython.core.display.Image object>
+
+[Image saved to: /tmp/tmpyf3b6du5.png]
+view-020.png
+<IPython.core.display.Image object>
+
+[Image saved to: /tmp/tmp1k2nguuq.png]
+view-029.png
+<IPython.core.display.Image object>
+
+[Image saved to: /tmp/tmprd6wxwxr.png]
+This run, per stage (wall seconds, peak GPU MiB): {
+  "prepare": {
+    "seconds": 623.3,
+    "peak_gpu_mib": null
+  },
+  "depth": {
+    "seconds": 33.4,
+    "peak_gpu_mib": 605.8
+  },
+  "reload": {
+    "seconds": 11.8,
+    "peak_gpu_mib": 243.6
+  },
+  "zoe": {
+    "seconds": 37.7,
+    "peak_gpu_mib": 1790.2
+  },
+  "activity": {
+    "seconds": 10.9,
+    "peak_gpu_mib": 243.6
+  },
+  "report": {
+    "seconds": 5.0,
+    "peak_gpu_mib": null
+  }
+}
+Run folder on disk: 7.73 GiB (environment, models, data and outputs); free disk: 227.7 GiB
+Results ZIP: /content/outputs/depth_estimation/ca508f6510d2/outputs/depth_results.zip
+To download it in Colab: open the Files pane (folder icon, left), browse to that path, right-click > Download.
+Session summary (not inside the ZIP): /content/outputs/depth_estimation/ca508f6510d2/session_summary.json
+{'bootstrap_seconds': 82.52475890100004, 'elapsed_seconds': 824.7648073780001, 'stage_resources': {'prepare': {'seconds': 623.3, 'peak_gpu_mib': None}, 'depth': {'seconds': 33.4, 'peak_gpu_mib': 605.8}, 'reload': {'seconds': 11.8, 'peak_gpu_mib': 243.6}, 'zoe': {'seconds': 37.7, 'peak_gpu_mib': 1790.2}, 'activity': {'seconds': 10.9, 'peak_gpu_mib': 243.6}, 'report': {'seconds': 5.0, 'peak_gpu_mib': None}}, 'run_folder_bytes': 8300506566, 'disk_free_bytes': 244524376064, 'source_files': {'depth_reference/__init__.py': '9ed36a1b04ee11e2c2bf0e83a315d695fe86634014bc4f2c1211f9f37b785c27', 'depth_reference/metrics.py': 'cf1f7a3433c3a433124ebfe525b7d1ed7953017938ed002e447a791e9ec7c396', 'depth_reference/pipeline.py': '841faba7720f4f25f26b2b9cc2c617bd426563fccda994978eeb351802347955', 'depth_reference/samples.py': '4f4d8cd008ac5c809f545d88875c5802a5b88e9135ab81fbcd3a3127f313aabd', 'zoe_reference.py': '975da17893b39c0b2280c8d3702d0cd338b298e47997c9614bc17dcbe3ea9dfc', 'weights/zoe/dimer-base-manifest.json': '03b7a287e192b38974a6e6184b0ac2fc8358795bb52ee10f3387af0b62a9e15b', 'licenses/zoe.txt': 'f9da6567cb5a1828ccec41c7b72b70997fe6d9d63811b3f3177a7b01da52d138', 'licenses/depth-code.txt': 'f9da6567cb5a1828ccec41c7b72b70997fe6d9d63811b3f3177a7b01da52d138', 'licenses/weight-data-provenance.md': '8b61616ede4d586a3d8663141b65466cc8f0f4c0d4867423496e03f2d7351fe2', 'vendor_provenance.json': '5560d65b77fe87fd0c5e741ca88313143b458e8fca8bc041fbb678a589880050', 'weights/depth/dimer-base-manifest.json': '284c7f6ffafcb843b4db0ba6d389af114419ff8f5fe6dfdd6be06f07402c69c0', 'workshop.py': '6a49b783efcfd95260beabdfa3227c66f40e14c80407265630feca00d4dad3e6', 'requirements.txt': '494346e04c70af02ebc806d0ad26bc515cf88d445a1d8b329a88c011270fd4ad', 'source.json': 'fded6282d134030f0fccf23af401fd859eae3907b33f6609f3165098f41249db'}, 'qualification': 'Candidate until exact hosted and BYOD evidence reviewed'}
+[colab] Executing cell 14/15 - code-22...
+Optional labelled BYOD disabled.
+[colab] Executing cell 15/15 - code-24...
+Optional unlabelled inference disabled.
+[colab] Saving notebook with outputs to '<local-run-dir>/DIMER_MultiModel_Depth_Estimation_Workshop_c5421fe_colab-cli-t4_output.ipynb'...
