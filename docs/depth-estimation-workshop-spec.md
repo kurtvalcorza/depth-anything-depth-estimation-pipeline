@@ -37,7 +37,7 @@ The following are inspected **local checkout** revisions, not a claim about curr
 | Repository | Inspected commit | Pinned model revision |
 |---|---|---|
 | Depth Anything | `07c4a9858d3d12f2f1924ffb8a23bad10cd992fb` | `depth-anything/Depth-Anything-V2-Small-hf` at `5426e4f0f36572d16453bbda7a8389317b1bef99` |
-| ZoeDepth | `194fbbc6111e36873a84eb78404a687201aa1d73` | `Intel/zoedepth-nyu-kitti` at `f364d4c7936e91f465abba182208dd68142bf0ca` |
+| ZoeDepth | `194fbbc6111e36873a84eb78404a687201aa1d73` plus one local import change (`vendor_provenance.json`) | `Intel/zoedepth-nyu-kitti` at `f364d4c7936e91f465abba182208dd68142bf0ca` |
 
 Depth Anything's `pipeline.py`, `metrics.py`, and `samples.py` implement relative inverse-depth inference, scale/shift-invariant adaptation, validation selection including epoch zero, pinned DIODE data, and adapter export/reload. Its current epoch-selection metric is rounded to six decimal places; preserve and disclose this, including earliest-epoch ties, unless a separately tested source change is made.
 

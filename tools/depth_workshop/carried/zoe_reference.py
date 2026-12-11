@@ -482,7 +482,11 @@ class ZoeDepthMetricPipeline:
             )
         # Refuse invalid snapshots before importing model libraries.
         import torch
-        from transformers import ZoeDepthForDepthEstimation, ZoeDepthImageProcessor
+        from transformers import ZoeDepthForDepthEstimation
+
+        # Local change (vendor_provenance.json): transformers 5.x runs ZoeDepthImageProcessor on
+        # torchvision; its Pil class keeps the 4.57.6 pixel values.
+        from transformers import ZoeDepthImageProcessorPil as ZoeDepthImageProcessor
 
         resolved_device = device or ("cuda:0" if torch.cuda.is_available() else "cpu")
         processor = ZoeDepthImageProcessor.from_pretrained(
